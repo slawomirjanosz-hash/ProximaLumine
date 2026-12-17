@@ -47,6 +47,8 @@
         
         <!-- TABELA SKŁADNIKÓW -->
         <h2 class="text-xl font-bold mb-4">Składniki Receptury</h2>
+        <button type="button" onclick="document.getElementById('newIngredientDialog').showModal()" class="mb-4 px-3 py-2 bg-blue-600 text-white rounded">➕ Dodaj nowy składnik do kartoteki</button>
+        <p id="ingredientCreated" class="mb-4 text-green-700" role="status"></p>
         
         <!-- Sekcja Mąki -->
         <div id="flourSection" class="mb-6">
@@ -112,18 +114,85 @@
         </button>
     </form>
 </main>
+<dialog id="newIngredientDialog" class="rounded-lg shadow-lg p-6 w-full max-w-md" aria-labelledby="newIngredientTitle">
+    <form id="newIngredientForm" action="{{ route('recipes.ingredients.store') }}" method="POST">
+        @csrf
+        <h2 id="newIngredientTitle" class="text-xl font-bold mb-4">Nowy składnik</h2>
+        <label class="block mb-3">Nazwa *<input name="name" required maxlength="255" autofocus class="block w-full border rounded p-2"></label>
+        <label class="block mb-3">Jednostka *<select name="unit" required class="block w-full border rounded p-2"><option>kg</option><option>g</option><option>l</option><option>ml</option><option>szt</option></select></label>
+        <label class="block mb-3">Ilość w magazynie (opcjonalnie)<input name="quantity" type="number" min="0" max="99999999.99" step="0.01" placeholder="0" class="block w-full border rounded p-2"></label>
+        <p class="text-sm text-gray-600 mb-3">Bez podania ilości stan wyniesie 0. Składnik zostanie zapisany w kartotece niezależnie od zapisania receptury.</p>
+        <p id="newIngredientError" role="alert" class="text-red-700 mb-3"></p>
+        <div class="flex gap-3">
+            <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded">Zapisz składnik</button>
+            <button type="button" onclick="document.getElementById('newIngredientDialog').close()" class="px-4 py-2 border rounded">Anuluj</button>
+        </div>
+    </form>
+</dialog>
 
 <script>
 let flourCounter = 0;
 let ingredientCounter = 0;
 const ingredients = @json($ingredients);
 
+function ingredientOption(ingredient) {
+    const option = new Option(`${ingredient.name} (${ingredient.quantity} ${ingredient.unit})`, ingredient.id);
+    option.dataset.unit = ingredient.unit;
+    return option;
+}
+
+document.getElementById('newIngredientForm').addEventListener('submit', async function(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    const error = document.getElementById('newIngredientError');
+    button.disabled = true;
+    error.textContent = '';
+    const dialog = document.getElementById('newIngredientDialog');
+    const preventCancel = event => event.preventDefault();
+    dialog.addEventListener('cancel', preventCancel);
+    form.querySelector('button[type="button"]').disabled = true;
+    try {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: new FormData(form)
+        });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.errors ? Object.values(data.errors).flat().join(' ') : 'Nie udało się dodać składnika. Sprawdź połączenie i sesję logowania.');
+        }
+        const { ingredient } = await response.json();
+        ingredients.push(ingredient);
+        document.querySelectorAll('.flour-select, .ingredient-select').forEach(select => {
+            select.add(ingredientOption(ingredient));
+        });
+        // Użyj nowego składnika w pierwszym pustym wierszu lub dodaj kolejny.
+        let select = Array.from(document.querySelectorAll('.ingredient-select')).find(select => !select.value);
+        if (!select) {
+            addIngredientRow();
+            select = document.querySelector(`#ingredient-${ingredientCounter} .ingredient-select`);
+        }
+        select.value = ingredient.id;
+        select.dispatchEvent(new Event('change'));
+        document.getElementById('ingredientCreated').textContent = `Dodano do kartoteki: ${ingredient.name}. Możesz użyć składnika także w sekcji mąki.`;
+        form.reset();
+        dialog.close();
+    } catch (failure) {
+        error.textContent = failure.message;
+    } finally {
+        button.disabled = false;
+        form.querySelector('button[type="button"]').disabled = false;
+        dialog.removeEventListener('cancel', preventCancel);
+    }
+});
+
 // ===== MĄKA =====
 function addFlourRow() {
     flourCounter++;
     let ingredientOptions = '<option value="">-- Wybierz mąkę --</option>';
     ingredients.forEach(ing => {
-        ingredientOptions += `<option value="${ing.id}" data-unit="${ing.unit}">${ing.name} (${ing.quantity} ${ing.unit})</option>`;
+        ingredientOptions += ingredientOption(ing).outerHTML;
     });
     
     const html = `
@@ -215,7 +284,7 @@ function addIngredientRow() {
     ingredientCounter++;
     let ingredientOptions = '<option value="">-- Wybierz składnik --</option>';
     ingredients.forEach(ing => {
-        ingredientOptions += `<option value="${ing.id}" data-unit="${ing.unit}">${ing.name} (${ing.quantity} ${ing.unit})</option>`;
+        ingredientOptions += ingredientOption(ing).outerHTML;
     });
     
     const html = `

@@ -30,14 +30,20 @@ class RecipeController extends Controller
     public function ingredientStore(Request $request)
     {
         $this->checkRecipeAccess();
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'description' => 'nullable|string',
             'unit' => 'required|string|max:50',
-            'quantity' => 'required|numeric|min:0',
-            'price' => 'nullable|numeric|min:0'
+            'quantity' => 'nullable|numeric|min:0|max:99999999.99',
+            'price' => 'nullable|numeric|min:0|max:99999999.99'
         ]);
 
-        Ingredient::create($request->all());
+        $validated['quantity'] = $validated['quantity'] ?? 0;
+        $ingredient = Ingredient::create($validated);
+        if ($request->expectsJson()) {
+            return response()->json(['ingredient' => $ingredient], 201);
+        }
+
         return redirect()->route('recipes.ingredients')->with('success', 'Składnik został dodany!');
     }
 
